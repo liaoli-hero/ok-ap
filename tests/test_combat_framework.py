@@ -9,6 +9,8 @@ from ok import TaskDisabledException, TriggerTask, WaitFailedException
 from ok.task.TaskExecutor import TaskExecutor
 
 from src.char.starborn import Starborn
+from src.char.tushan_xiaoyu import TushanXiaoyu
+from src.image.xiaoyu_fan import FanReading
 from src.combat import (
     META,
     BaseChar,
@@ -266,6 +268,134 @@ class TestCombatState(unittest.TestCase):
             second.perform()
 
 
+class TestCombatRotations(unittest.TestCase):
+    def test_default_retries_blocked_r_then_casts_e_q_before_switching(self):
+        combat = make_combat()
+        self.assertTrue(combat.in_combat())
+        task = combat.task
+
+        def ready(frame, key):
+            return task.sent_keys.count(key) < (2 if key == "r" else 1)
+
+        with patch("src.char.base_char.skill_ready", side_effect=ready):
+            BaseScheduler(combat).step()
+        self.assertEqual(task.sent_keys, ["r", "r", "e", "q", "2"])
+
+    def test_unavailable_skills_and_external_switch_interrupt_the_rotation(self):
+        combat = make_combat()
+        self.assertTrue(combat.in_combat())
+        task = combat.task
+
+        def handle_key(key):
+            task.sent_keys.append(key)
+            task.hud = (True, 2, 3)
+
+        task.send_key = handle_key
+        with patch("src.char.base_char.skill_ready", side_effect=lambda frame, key: key != "r"):
+            BaseScheduler(combat).step()
+        self.assertEqual(task.sent_keys, ["e"])
+        self.assertLess(combat.chars[0].last_perform_end, 0)
+
+    def test_xiaoyu_charges_through_missing_and_partial_fan_until_a_full_bond(self):
+        combat = make_combat()
+        combat.team_manager.factory.default_char_cls = TushanXiaoyu
+        self.assertTrue(combat.in_combat())
+        task = combat.task
+        start = task.now
+        attacks = []
+        task.click = lambda down_time: attacks.append((task.now - start, down_time))
+
+        def fan(frame):
+            elapsed = task.now - start
+            if elapsed < 6 or 21 < elapsed < 22:
+                return None
+            if elapsed < 19:
+                return FanReading(60, True)  # 宽亮扇面仍在蓄能。
+            if elapsed < 29:
+                return FanReading(60 - 6 * (elapsed - 19), True)
+            return FanReading(60, False)
+
+        with (patch("src.char.base_char.skill_ready", return_value=False),
+              patch("src.char.tushan_xiaoyu.skill_ready", return_value=False),
+              patch("src.char.tushan_xiaoyu.read_xiaoyu_fan", side_effect=fan)):
+            BaseScheduler(combat).step()
+        self.assertEqual(task.sent_keys, ["2"])
+        self.assertGreaterEqual(task.now - start, 29)
+        self.assertLess(task.now - start, 30)
+        self.assertEqual({duration for when, duration in attacks if when < 18}, {0.045, 0.65})
+        self.assertEqual({duration for when, duration in attacks if 20 < when < 29}, {0.045})
+        self.assertGreater(attacks[-1][0], 28.6)
+
+    def test_xiaoyu_waits_for_burst_effect_after_hud_returns(self):
+        combat = make_combat()
+        combat.team_manager.factory.default_char_cls = TushanXiaoyu
+        self.assertTrue(combat.in_combat())
+        task = combat.task
+        start = task.now
+        attacks = []
+        task.click = lambda **kwargs: attacks.append(task.now - start)
+
+        def after_burst(frame):
+            elapsed = task.now - start
+            if elapsed < 4.3 or elapsed > 7:
+                return FanReading(60, False)
+            return FanReading(60 if elapsed < 5.5 else 24, True)
+
+        with (patch.object(TushanXiaoyu, "cast_rotation", return_value=True),
+              patch("src.char.tushan_xiaoyu.read_xiaoyu_fan", side_effect=after_burst)):
+            BaseScheduler(combat).step()
+        self.assertLess(attacks[0], 1)
+        self.assertGreater(attacks[-1], 7)
+        self.assertEqual(task.sent_keys, ["2"])
+
+    def test_xiaoyu_can_trigger_bond_with_newly_charged_burst_and_finish_under_occlusion(self):
+        combat = make_combat()
+        combat.team_manager.factory.default_char_cls = TushanXiaoyu
+        self.assertTrue(combat.in_combat())
+        task = combat.task
+        start = task.now
+        task.click = Mock()
+
+        def ready(frame, key):
+            return key == "r" and task.now - start > 5 and "r" not in task.sent_keys
+
+        def obscured(frame):
+            return FanReading(42, True) if 7 < task.now - start < 8 else None
+
+        with (patch("src.char.base_char.skill_ready", side_effect=ready),
+              patch("src.char.tushan_xiaoyu.skill_ready", side_effect=ready),
+              patch("src.char.tushan_xiaoyu.read_xiaoyu_fan", side_effect=obscured)):
+            BaseScheduler(combat).step()
+        self.assertEqual(task.sent_keys, ["r", "2"])
+        self.assertGreater(task.click.call_count, 30)
+        self.assertGreaterEqual(task.now - start, 17)
+
+    def test_unfinished_charge_stops_on_external_switch_or_combat_end(self):
+        for end_battle in (False, True):
+            with self.subTest(end_battle=end_battle):
+                combat = make_combat()
+                combat.team_manager.factory.default_char_cls = TushanXiaoyu
+                self.assertTrue(combat.in_combat())
+                task = combat.task
+                def interrupt(**kwargs):
+                    if end_battle:
+                        task.battle_visible = False
+                    else:
+                        task.hud = (True, 2, 3)
+                task.click = Mock(side_effect=interrupt)
+                with (patch("src.char.base_char.skill_ready", return_value=False),
+                      patch("src.char.tushan_xiaoyu.skill_ready", return_value=False),
+                      patch("src.char.tushan_xiaoyu.read_xiaoyu_fan", return_value=None)):
+                    if end_battle:
+                        with self.assertRaises(NotInCombatException):
+                            BaseScheduler(combat).step()
+                    else:
+                        BaseScheduler(combat).step()
+                task.click.assert_called_once()
+                self.assertEqual(task.sent_keys, [])
+                self.assertLess(combat.chars[0].last_perform_end, 0)
+
+
 class TestCharFactory(unittest.TestCase):
     def test_create_by_stable_name_reuses_only_same_combat_and_slot(self):
         factory = CharFactory()
@@ -452,6 +582,32 @@ class TestMetadataDictionary(unittest.TestCase):
 
 
 class TestCombatScheduling(unittest.TestCase):
+    def test_xiaoyu_follows_every_teammate_each_round_from_any_slot_and_opener(self):
+        for size in (1, 2, 3):
+            for xiaoyu_slot in range(size):
+                for opener in range(size):
+                    with self.subTest(size=size, xiaoyu=xiaoyu_slot, opener=opener):
+                        combat = make_combat()
+                        combat.task.hud = (True, opener, size)
+                        slots = [TeamSlot() for _ in range(size)]
+                        slots[xiaoyu_slot] = TeamSlot(char_name="TushanXiaoyu", similarity=1)
+                        combat.team_manager.observe = Mock(return_value=slots)
+                        turns = []
+
+                        def act(char):
+                            turns.append(char.index)
+                            if len(turns) == size * 3:
+                                char.task.battle_visible = False
+
+                        with (patch.object(BaseChar, "do_perform", act),
+                              patch.object(TushanXiaoyu, "do_perform", act)):
+                            self.assertTrue(combat.combat_once())
+                        for start in range(0, len(turns), size):
+                            self.assertCountEqual(turns[start:start + size], range(size))
+                            self.assertEqual(turns[start + size - 1], xiaoyu_slot)
+                        if opener != xiaoyu_slot:
+                            self.assertEqual(turns[0], opener)
+
     def test_default_scheduler_rotates_after_each_perform_and_cleans_up(self):
         events = []
         schedulers = []
@@ -498,6 +654,16 @@ class TestCombatScheduling(unittest.TestCase):
         self.assertIs(choose(third), first)
         first.get_switch_priority = second.get_switch_priority = lambda current_char: SwitchPriority.NO
         self.assertIsNone(choose(third))
+
+    def test_custom_low_switch_priority_preserves_current_opener(self):
+        combat = make_combat()
+        self.assertTrue(combat.in_combat())
+        current = combat.get_current_char()
+        current.get_switch_priority = Mock(return_value=SwitchPriority.LOW)
+        current.do_perform = Mock()
+        BaseScheduler(combat).step()
+        current.do_perform.assert_called_once_with()
+        self.assertEqual(combat.task.sent_keys, ["2"])
 
     def test_explicit_switch_handles_hud_gap_wait_switch_and_post_action(self):
         combat = make_combat()

@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING
 
 from ok import Logger
 
+from src.image.combat_hud import skill_ready
+
 if TYPE_CHECKING:
     from src.combat.combat import Combat
     from src.combat.combat_state import CombatState
@@ -23,6 +25,8 @@ class SwitchPriority(IntEnum):
 
 class BaseChar:
     """角色的身份和专属动作。战斗信息从所属 Combat 的共享状态读取。"""
+
+    defer_opening = False
 
     def __init__(
         self,
@@ -62,6 +66,10 @@ class BaseChar:
         return self.combat.slot_state(self).last_perform
 
     @property
+    def last_perform_end(self) -> float:
+        return self.combat.slot_state(self).last_perform_end
+
+    @property
     def name(self) -> str:
         return self.__class__.__name__
 
@@ -77,13 +85,45 @@ class BaseChar:
         return False
 
     def perform(self) -> None:
-        """将行动起点记入全队可见的槽位记录，然后执行专属动作。"""
+        """记录行动起点，仍在场且完整执行专属动作时再记录终点。"""
         self.combat.record_perform(self)
         self.do_perform()
+        if self.state.active and self.is_current_char:
+            self.combat.slot_state(self).last_perform_end = self.task.active_time()
         self.logger.debug(f"perform finished char={self.name} index={self.index}")
 
     def do_perform(self) -> None:
-        """子类在此实现本角色的场上动作，返回后由调度器决定下一步。"""
+        """用完本轮可用的技能后交回调度器。"""
+        self.cast_rotation()
+
+    def action_frames(self, time_out: float):
+        """只在本角色的 HUD 可见时交付新帧。手动换人或脱战即可中断动作。"""
+        for frame in self.task.loop(time_out=time_out, raise_if_time_out=False):
+            self.check_combat()
+            observed = self.combat.update_state(frame)
+            if not self.is_current_char or not self.state.active:
+                return
+            if observed is self:
+                yield frame
+            self.sleep(0.06)
+
+    def cast_skill(self, key: str) -> bool:
+        """在前一段演出结束后施放，读到充能环熄灭或冷却数字才确认成功。"""
+        last_press = None
+        for frame in self.action_frames(5.0):
+            if not skill_ready(frame, key):
+                return last_press is not None
+            now = self.task.active_time()
+            if last_press is None or now - last_press >= 0.22:
+                self.task.send_key(key)
+                last_press = now
+        return False
+
+    def cast_rotation(self) -> bool:
+        burst_cast = self.cast_skill("r")
+        self.cast_skill("e")
+        self.cast_skill("q")
+        return burst_cast
 
     def sleep(self, sec: float, check_combat: bool = True) -> None:
         self.combat.sleep(sec, check_combat=check_combat)

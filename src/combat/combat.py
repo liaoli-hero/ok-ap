@@ -15,6 +15,7 @@ from src.combat.base_scheduler import BaseScheduler
 from src.combat.combat_state import CombatState, SlotState
 from src.combat.team_manager import TeamManager, TeamSlot
 from src.combat.team_manager import team_manager as default_team_manager
+from src.image.combat_hud import battle_visible
 from src.image.team_portraits import SLOT_COUNT
 
 if TYPE_CHECKING:
@@ -77,6 +78,7 @@ class Combat:
         self.state = CombatState()
         self.chars: list[BaseChar] = []
         self._detector = detect_in_combat if detect_in_combat is not None else getattr(task, "detect_in_combat", None)
+        self._last_battle_hud = -inf
         self.combat_end_condition: Callable[[], bool] | None = None
         self.sleep_check_interval = 0.4
         self.switch_char_time_out = 5.0
@@ -149,10 +151,19 @@ class Combat:
             raise CombatTeamError(f"Required character missing from detected team: {', '.join(sorted(missing))}")
 
     def detect_in_combat(self) -> bool:
-        """默认使用宿主的 detect_in_combat，也可在构造时传入场景专属判据。"""
-        if self._detector is None:
-            raise NotImplementedError("Provide a combat detector on the task, in the constructor or on Combat")
-        return self._detector()
+        """场景可覆盖默认的委托倒计时与敌方血条判据。"""
+        if self._detector is not None:
+            return self._detector()
+        frame = self.task.frame
+        now = self.task.active_time()
+        if battle_visible(frame):
+            self._last_battle_hud = now
+            return True
+        if not self.state.active:
+            return False
+        # 星决技演出隐藏整个 HUD。队伍仍可见时只容忍短暂的转镜头和换波。
+        hud_visible, _, _ = self.team_manager.team_state(frame)
+        return now - self._last_battle_hud < (0.8 if hud_visible else 6.0)
 
     def detect_enter_combat(self) -> bool:
         return self.detect_in_combat()

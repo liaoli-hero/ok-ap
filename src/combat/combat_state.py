@@ -3,11 +3,12 @@ from dataclasses import dataclass, field
 
 @dataclass
 class SlotState:
-    """同一场战斗中，一个槽位最近一次切出、切入和开始行动的时间。"""
+    """本场战斗中，该槽位最近的切出、切入、行动开始和完整行动结束时间。"""
 
     last_switch_time: float = -1.0
     last_switch_in_time: float = -1.0
     last_perform: float = -1.0
+    last_perform_end: float = -1.0
 
 
 @dataclass

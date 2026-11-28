@@ -16,6 +16,7 @@ class BaseScheduler:
 
     def __init__(self, combat: Combat) -> None:
         self.combat = combat
+        self._opening = True
 
     def run(self) -> None:
         for _ in self.combat.frames():
@@ -26,6 +27,13 @@ class BaseScheduler:
         current = combat.get_current_char()
         if current is None:
             combat.raise_not_in_combat("cannot find current char")
+        if self._opening:
+            self._opening = False
+            if current.defer_opening:
+                target = self.choose_switch_target(current)
+                if target is not None and not target.defer_opening:
+                    combat.switch_to(target)
+                    return
         current.perform()
         if not combat.state.active or combat.get_current_char() is not current:
             return

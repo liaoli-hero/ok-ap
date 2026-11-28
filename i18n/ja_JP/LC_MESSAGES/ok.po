@@ -367,3 +367,11 @@ msgstr "ゲーム画面を取得できませんでした。もう一度お試し
 #: src/tasks/test/test_screenshot_task.py
 msgid "已截图"
 msgstr "スクリーンショットを撮影しました"
+
+#: src/tasks/trigger/auto_combat_task.py
+msgid "自动战斗"
+msgstr "自動戦闘"
+
+#: src/tasks/trigger/auto_combat_task.py
+msgid "队友先依次施放 R、E、Q，再换涂山小玉。小玉用普攻和重击蓄能，打完一次「与君结缘」再换人。"
+msgstr "味方が先に R、E、Q の順にスキルを使ってから塗山小玉に交代します。小玉は通常攻撃と重撃でエネルギーをため、縁結びの効果が一度終わるまで攻撃を続けます。"
