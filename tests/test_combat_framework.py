@@ -424,6 +424,29 @@ class TestCharFactory(unittest.TestCase):
             with self.subTest(name=name, cls=cls), self.assertRaises(ValueError):
                 factory.register(name, cls)
 
+    def test_display_msgid_reads_own_class_display_name(self):
+        factory = CharFactory()
+        self.assertEqual(len(factory.characters), 23)
+        self.assertEqual(factory.display_msgid(None), "默认")
+        self.assertEqual(factory.display_msgid("BaseChar"), "默认")
+        self.assertEqual(factory.display_msgid("Abby"), "阿比")
+        self.assertEqual(factory.display_msgid("TushanXiaoyu"), "涂山小玉")
+        self.assertEqual(factory.display_msgid("MissingChar"), "MissingChar")
+        for spec in factory.characters:
+            self.assertEqual(spec.display_msgid, spec.cls.display_name)
+            self.assertNotEqual(spec.display_msgid, spec.canonical_name)
+
+        class UnnamedBaseSub(BaseChar):
+            pass
+
+        class UnnamedStarbornSub(Starborn):
+            pass
+
+        with patch("src.combat.char_factory._char_classes", return_value=(UnnamedBaseSub, UnnamedStarbornSub)):
+            custom = CharFactory()
+        self.assertEqual(custom.display_msgid("UnnamedBaseSub"), "UnnamedBaseSub")
+        self.assertEqual(custom.display_msgid("UnnamedStarbornSub"), "UnnamedStarbornSub")
+
     def test_char_equality_and_priority_ordering(self):
         combat = make_combat()
         self.assertEqual(BaseChar(combat, 0), BaseChar(combat, 0))

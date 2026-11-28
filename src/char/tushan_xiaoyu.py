@@ -6,6 +6,7 @@ from src.image.xiaoyu_fan import read_xiaoyu_fan
 
 
 class TushanXiaoyu(BaseChar):
+    display_name = "涂山小玉"
     defer_opening = True
     BOND_DURATION = 10.0
 

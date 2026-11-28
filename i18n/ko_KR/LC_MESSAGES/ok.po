@@ -256,99 +256,99 @@ msgstr "캡처하지 못했습니다. {error}"
 msgid "任务结束后将执行情况写入 {folder}"
 msgstr "작업이 끝나면 실행 결과를 {folder}에 저장합니다."
 
-#: src/combat/char_factory.py
+#: src/char/base_char.py
 msgid "默认"
 msgstr "기본"
 
-#: src/combat/char_factory.py
+#: src/char/starborn.py
 msgid "星临者"
 msgstr "성림자"
 
-#: src/combat/char_factory.py
+#: src/char/abby.py
 msgid "阿比"
 msgstr "아비"
 
-#: src/combat/char_factory.py
+#: src/char/anais.py
 msgid "艾妮丝"
 msgstr "애니스"
 
-#: src/combat/char_factory.py
+#: src/char/cathbelle.py
 msgid "姬瑟贝露"
 msgstr "캐스벨"
 
-#: src/combat/char_factory.py
+#: src/char/faridah.py
 msgid "法兰塔"
 msgstr "파리다"
 
-#: src/combat/char_factory.py
+#: src/char/han_youyou.py
 msgid "寒悠悠"
 msgstr "한요요"
 
-#: src/combat/char_factory.py
+#: src/char/katalua.py
 msgid "卡塔露"
 msgstr "카타루"
 
-#: src/combat/char_factory.py
+#: src/char/lan_xiangzi.py
 msgid "兰香子"
 msgstr "난향자"
 
-#: src/combat/char_factory.py
+#: src/char/lily.py
 msgid "莉莉"
 msgstr "릴리"
 
-#: src/combat/char_factory.py
+#: src/char/luruka.py
 msgid "璐璐卡"
 msgstr "루루카"
 
-#: src/combat/char_factory.py
+#: src/char/maple.py
 msgid "枫糖"
 msgstr "메이플"
 
-#: src/combat/char_factory.py
+#: src/char/metsa.py
 msgid "米砂"
 msgstr "멧사"
 
-#: src/combat/char_factory.py
+#: src/char/minamoto_chiyo.py
 msgid "源千代"
 msgstr "미나모토 치요"
 
-#: src/combat/char_factory.py
+#: src/char/mitty.py
 msgid "米蒂"
 msgstr "미티"
 
-#: src/combat/char_factory.py
+#: src/char/morwyn.py
 msgid "末音"
 msgstr "모르윈"
 
-#: src/combat/char_factory.py
+#: src/char/nono.py
 msgid "诺诺"
 msgstr "노노"
 
-#: src/combat/char_factory.py
+#: src/char/peipei.py
 msgid "佩佩"
 msgstr "페페"
 
-#: src/combat/char_factory.py
+#: src/char/pengpeng.py
 msgid "芃芃"
 msgstr "펭펭"
 
-#: src/combat/char_factory.py
+#: src/char/ruby.py
 msgid "红宝石"
 msgstr "루비"
 
-#: src/combat/char_factory.py
+#: src/char/shalle.py
 msgid "夏儿"
 msgstr "샬레"
 
-#: src/combat/char_factory.py
+#: src/char/symphoria.py
 msgid "西芙莉雅"
 msgstr "심포리아"
 
-#: src/combat/char_factory.py
+#: src/char/terara.py
 msgid "忒拉拉"
 msgstr "테라라"
 
-#: src/combat/char_factory.py
+#: src/char/tushan_xiaoyu.py
 msgid "涂山小玉"
 msgstr "도산소옥"
 

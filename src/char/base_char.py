@@ -26,6 +26,7 @@ class SwitchPriority(IntEnum):
 class BaseChar:
     """角色的身份和专属动作。战斗信息从所属 Combat 的共享状态读取。"""
 
+    display_name = "默认"
     defer_opening = False
 
     def __init__(

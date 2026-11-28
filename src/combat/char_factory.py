@@ -15,39 +15,10 @@ if TYPE_CHECKING:
     from src.combat.combat import Combat
 
 
-# 名称翻译也用于显示旧绑定。可选角色由 src.char 中的专属类决定。
-CHAR_DISPLAY_NAMES = {
-    BASE_CHAR_NAME: "默认",
-    "Starborn": "星临者",
-    "Abby": "阿比",
-    "Anais": "艾妮丝",
-    "Cathbelle": "姬瑟贝露",
-    "Faridah": "法兰塔",
-    "HanYouyou": "寒悠悠",
-    "Katalua": "卡塔露",
-    "LanXiangzi": "兰香子",
-    "Lily": "莉莉",
-    "Luruka": "璐璐卡",
-    "Maple": "枫糖",
-    "Metsa": "米砂",
-    "MinamotoChiyo": "源千代",
-    "Mitty": "米蒂",
-    "Morwyn": "末音",
-    "Nono": "诺诺",
-    "Peipei": "佩佩",
-    "Pengpeng": "芃芃",
-    "Ruby": "红宝石",
-    "Shalle": "夏儿",
-    "Symphoria": "西芙莉雅",
-    "Terara": "忒拉拉",
-    "TushanXiaoyu": "涂山小玉",
-}
-
-
 def _char_classes() -> Iterator[type[BaseChar]]:
     """查找角色模块自己定义的公开、可实例化的 BaseChar 子类。"""
     prefix = char.__name__ + "."
-    for module_info in walk_packages(char.__path__, prefix):
+    for module_info in sorted(walk_packages(char.__path__, prefix), key=lambda info: info.name):
         parts = module_info.name.removeprefix(prefix).split(".")
         if module_info.name == BaseChar.__module__ or any(part.startswith("_") for part in parts):
             continue
@@ -57,6 +28,11 @@ def _char_classes() -> Iterator[type[BaseChar]]:
                 continue
             if issubclass(cls, BaseChar) and not isabstract(cls):
                 yield cls
+
+
+def _display_msgid(cls: type[BaseChar]) -> str:
+    display_name = cls.__dict__.get("display_name")
+    return display_name if isinstance(display_name, str) and display_name else cls.__name__
 
 
 @dataclass(frozen=True)
@@ -77,7 +53,7 @@ class CharFactory:
             name = cls.__name__
             if normalize_binding_name(name) == BASE_CHAR_NAME or name in self._entries:
                 raise ValueError(f"Reserved or duplicate Char name: {name!r} in {cls.__module__}")
-            self._entries[name] = CharSpec(name, CHAR_DISPLAY_NAMES.get(name, name), cls, {})
+            self._entries[name] = CharSpec(name, _display_msgid(cls), cls, {})
 
     def register(self, name: str, cls: type[BaseChar], *, display_msgid: str | None = None,
                  **kwargs: Any) -> CharSpec:
@@ -112,7 +88,9 @@ class CharFactory:
         if spec := self.get_spec(name):
             return spec.display_msgid
         name = normalize_binding_name(name)
-        return CHAR_DISPLAY_NAMES.get(name, name)
+        if name == BASE_CHAR_NAME:
+            return _display_msgid(BaseChar)
+        return name
 
     def create(self, combat: Combat, index: int, name: str | None, confidence: float,
                previous: BaseChar | None = None, *, behavior: type[BaseChar] | None = None) -> BaseChar:

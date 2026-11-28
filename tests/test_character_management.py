@@ -18,7 +18,6 @@ from PySide6.QtWidgets import QApplication
 from src import char
 from src.char.base_char import BaseChar
 from src.char.starborn import Starborn
-from src.combat.char_factory import CHAR_DISPLAY_NAMES
 from src.combat.combat import Combat
 from src.combat.meta import META
 from src.combat.team_manager import TeamManager
@@ -96,6 +95,7 @@ class TestCharacterManagement(unittest.TestCase):
         self.manager = TeamManager(self.store)
         for name in ("AbstractFixture", "_PrivateFixture", "Alias", "BaseChar"):
             self.assertIsNone(self.manager.factory.get_spec(name))
+        self.assertEqual(self.manager.factory.display_msgid("PortraitFixture"), "PortraitFixture")
 
         old_frame = game_frame("20260918_224930")
         old_slots = self.manager.observe(old_frame, capture=True)
@@ -228,7 +228,6 @@ class TestCharacterManagement(unittest.TestCase):
 
     def test_tab_capture_edit_save_locale_restart_and_scrollable_delete(self):
         self.assertIn(["src.gui.character_tab", "CharacterTab"], config["custom_tabs"])
-        self.enterContext(patch.dict(CHAR_DISPLAY_NAMES, {"RetiredChar": "阿比"}))
         app = QApplication.instance() or QApplication(["test", "-platform", "offscreen"])
         translations = gettext.translation("ok", ROOT / "i18n", languages=["ja_JP"])
         with patch.object(og, "app", SimpleNamespace(tr=translations.gettext)):
@@ -265,7 +264,7 @@ class TestCharacterManagement(unittest.TestCase):
             card = tab.cards[0]
             self.store.bind(card.slot.template_id, "RetiredChar")
             tab.refresh_library()
-            self.assertEqual(tab.table.item(0, 1).text(), translations.gettext("阿比"))
+            self.assertEqual(tab.table.item(0, 1).text(), "RetiredChar")
             self.assertEqual(card.name_label.text(), "デフォルト")
             card.edit_button.click()
             self.assertTrue(card.selector.isVisible())
@@ -273,6 +272,7 @@ class TestCharacterManagement(unittest.TestCase):
             self.assertEqual(card.selector.currentData(), "BaseChar")
             self.assertEqual(card.selector.currentText(), "デフォルト")
             self.assertEqual(card.selector.findData("RetiredChar"), -1)
+            self.assertEqual(card.selector.itemText(card.selector.findData("Abby")), translations.gettext("阿比"))
             self.assertEqual(card.selector.count(), len(self.manager.factory.characters) + 1)
             card.selector.setCurrentIndex(card.selector.findData("Starborn"))
             self.assertEqual(card.selector.currentText(), "星臨者")
