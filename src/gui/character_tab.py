@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -90,13 +92,15 @@ class SlotCard(Card):
             if self.page.save_binding(self.slot.template_id, self.selector.currentData()):
                 self.set_editing(False)
             return
-        self.selector.clear()
-        self.selector.addItem(self.page.display_name(BASE_CHAR_NAME), BASE_CHAR_NAME)
-        for spec in self.page.manager.factory.characters:
-            self.selector.addItem(self.page.tr(spec.display_msgid), spec.canonical_name)
-        self.selector.setCurrentIndex(max(0, self.selector.findData(self.slot.char_name)))
+        self.page.populate_selector(self.selector, self.slot.char_name)
         self.set_editing(True)
         self.selector.setFocus()
+
+
+class _CenteredCellWidgetDelegate(QStyledItemDelegate):
+    def updateEditorGeometry(self, editor, option, index):
+        size = editor.sizeHint().boundedTo(option.rect.size())
+        editor.setGeometry(QStyle.alignedRect(option.direction, Qt.AlignCenter, size, option.rect))
 
 
 class _CaptureEvents(QObject):
@@ -146,15 +150,23 @@ class CharacterTab(CustomTab):
         columns = self.table.horizontalHeader()
         columns.setStretchLastSection(False)
         columns.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        for column in (0, 1):
+        for column in (0, 1, 3):
             columns.setSectionResizeMode(column, QHeaderView.ResizeToContents)
         columns.setSectionResizeMode(2, QHeaderView.Stretch)
-        columns.setSectionResizeMode(3, QHeaderView.Fixed)
+        for column in (1, 3):
+            self.table.setItemDelegateForColumn(column, _CenteredCellWidgetDelegate(self.table))
         self.add_widget(self.table, 1)
         self.capture_events.finished.connect(self._on_capture_finished)
 
     def display_name(self, name: str | None) -> str:
         return self.tr(self.manager.factory.display_msgid(name))
+
+    def populate_selector(self, selector: ComboBox, name: str):
+        selector.clear()
+        selector.addItem(self.display_name(BASE_CHAR_NAME), BASE_CHAR_NAME)
+        for spec in self.manager.factory.characters:
+            selector.addItem(self.tr(spec.display_msgid), spec.canonical_name)
+        selector.setCurrentIndex(max(0, selector.findData(name)))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -171,12 +183,20 @@ class CharacterTab(CustomTab):
         self.logger.error("Character template library", error)
         self._status(self.tr("读写角色模板失败。{error}").format(error=error))
 
-    def refresh_library(self):
+    def refresh_library(self, *, saved_key: str | None = None):
         try:
             templates = self.manager.store.templates()
         except (OSError, ValueError) as exc:
             self._error(exc)
             return
+        drafts = {}
+        for row in range(self.table.rowCount()):
+            if selector := self.table.cellWidget(row, 1):
+                key = self.table.item(row, 2).data(Qt.UserRole)
+                if key != saved_key:
+                    drafts[key] = selector.currentData()
+        scroll = self.table.verticalScrollBar()
+        scroll_position = scroll.value()
         self.table.setRowCount(0)
         self.table.setRowCount(len(templates))
         for row, template in enumerate(templates):
@@ -188,13 +208,22 @@ class CharacterTab(CustomTab):
             filename = f"{template.uuid}.png"
             item = QTableWidgetItem(filename)
             item.setToolTip(filename)
+            item.setData(Qt.UserRole, template.uuid)
             self.table.setItem(row, 2, item)
-            button = Button(self.tr("删除"))
-            button.clicked.connect(partial(self.delete_template, template.uuid))
-            self.table.setCellWidget(row, 3, button)
-            if row == 0:
-                # Qt 将单元格左右内边距从控件可用宽度中扣除。
-                self.table.setColumnWidth(3, button.sizeHint().width() + 30)
+            actions = QWidget()
+            layout = QHBoxLayout(actions)
+            layout.setContentsMargins(6, 0, 6, 0)
+            edit = Button(self.tr("编辑"))
+            edit.clicked.connect(partial(self._edit_or_save_template, row, template.uuid, template.char_name, edit))
+            delete = Button(self.tr("删除"))
+            delete.clicked.connect(partial(self.delete_template, template.uuid))
+            layout.addWidget(edit)
+            layout.addWidget(delete)
+            self.table.setCellWidget(row, 3, actions)
+            if template.uuid in drafts:
+                self._show_template_selector(row, drafts[template.uuid], edit)
+        self.table.horizontalHeader().resizeSections()
+        scroll.setValue(scroll_position)
 
         by_id = {template.uuid: template for template in templates}
         for card in self.cards:
@@ -202,13 +231,30 @@ class CharacterTab(CustomTab):
             if slot.template_id is None:
                 continue
             template = by_id.get(slot.template_id)
-            if template is None:
+            if template is None or slot.template_id == saved_key:
                 card.set_editing(False)
+            if template is None:
                 card.show_slot(TeamSlot(slot.portrait))
             else:
                 name = self.manager.factory.resolve_name(template.char_name)
                 if name != slot.char_name:
                     card.show_slot(replace(slot, char_name=name))
+
+    def _edit_or_save_template(self, row: int, key: str, name: str, button: Button):
+        if selector := self.table.cellWidget(row, 1):
+            self.save_binding(key, selector.currentData())
+        else:
+            self._show_template_selector(row, name, button).setFocus()
+            self.table.horizontalHeader().resizeSections()
+
+    def _show_template_selector(self, row: int, name: str, button: Button) -> ComboBox:
+        selector = ComboBox()
+        self.populate_selector(selector, name)
+        self.table.item(row, 1).setText("")
+        button.setText(self.tr("保存"))
+        button.updateGeometry()  # Button 的文字在子标签里，调整列宽前先通知布局。
+        self.table.setCellWidget(row, 1, selector)
+        return selector
 
     @Slot()
     def capture(self):
@@ -264,7 +310,7 @@ class CharacterTab(CustomTab):
             self._error(exc)
             return False
         self._status("")
-        self.refresh_library()
+        self.refresh_library(saved_key=key)
         return True
 
     def delete_template(self, key: str):

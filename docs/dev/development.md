@@ -68,7 +68,7 @@ ok-script 维护安装根目录的 `configs/`（任务参数和界面设置）�
 新增角色时，在 `src/char/` 下的角色模块中定义公开、可实例化的 `BaseChar` 子类，例如 `starborn.py` 中的 `Starborn`。
 `CharFactory` 启动时发现这些类。角色管理的下拉框、新绑定和战斗实例化共用这份名单，类名作为跨语言的稳定标识写入 JSON。
 在角色类上声明中文 `display_name` 属性并补齐六种语言的 gettext 翻译。
-如果旧模板绑定的角色缺少内置专属类，「全部模板」仍显示原绑定，默认战斗使用 `BaseChar`。用户可以重新截图并编辑该槽位，保存新的绑定。
+如果旧模板绑定的角色缺少内置专属类，「全部模板」仍显示原绑定，默认战斗使用 `BaseChar`。用户可以直接在模板所在行编辑并保存新的绑定，当前队伍中使用同一 UUID 的槽位会同步更新。
 角色名可对照[国服角色公告](https://azurpromilia.manjuu.com/home/news/detail/912772234182004736)和[日服角色介绍](https://azurpromilia.jp/character)。
 
 角色管理页和 `Combat.load_chars()` 共用 `TeamManager`。它从同一帧按游戏客户区比例裁剪三个槽位，

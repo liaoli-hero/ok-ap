@@ -12,6 +12,7 @@ from uuid import UUID
 import cv2
 import numpy as np
 from ok import og
+from ok.ui.qt.kit.buttons import Button
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
@@ -286,8 +287,14 @@ class TestCharacterManagement(unittest.TestCase):
             app.processEvents()
             self.assertGreater(tab.table.verticalScrollBar().maximum(), 0)
             self.assertEqual(tab.verticalScrollBar().maximum(), 0)
-            button = tab.table.cellWidget(0, 3)
-            self.assertGreaterEqual(button.width(), button.sizeHint().width())
+            edit, delete = tab.table.cellWidget(0, 3).findChildren(Button)
+            self.assertEqual((edit.text(), delete.text()), (tab.tr("编辑"), tab.tr("删除")))
+            self.assertLess(edit.geometry().right(), delete.geometry().left())
+            row_center = tab.table.visualItemRect(tab.table.item(0, 2)).center().y()
+            for button in (edit, delete):
+                self.assertGreaterEqual(button.width(), button.sizeHint().width())
+                center = button.mapTo(tab.table.viewport(), button.rect().center())
+                self.assertLessEqual(abs(center.y() - row_center), 1)
             tab.close()
 
         translations = gettext.translation("ok", ROOT / "i18n", languages=["en_US"])
@@ -301,12 +308,48 @@ class TestCharacterManagement(unittest.TestCase):
             key = self.store.templates()[0].uuid
             card = reopened.cards[0]
             card.edit_button.click()
-            card.selector.setCurrentIndex(card.selector.findData("BaseChar"))
-            card.edit_button.click()
+            edit, _ = reopened.table.cellWidget(0, 3).findChildren(Button)
+            edit.click()
+            selector = reopened.table.cellWidget(0, 1)
+            self.assertEqual((edit.text(), selector.currentData()), ("Save", "Starborn"))
+            selector.setCurrentIndex(selector.findData("BaseChar"))
+            edit.click()
+            self.assertIsNone(reopened.table.cellWidget(0, 1))
+            self.assertTrue(card.selector.isHidden())
             self.assertEqual(card.name_label.text(), "Default")
             self.assertEqual(reopened.table.item(0, 1).text(), "Default")
             self.assertEqual(card.slot.confidence, 0)
             self.assertEqual(json.loads(self.store.index.read_bytes())[key], "BaseChar")
-            reopened.table.cellWidget(0, 3).click()
+            _, delete = reopened.table.cellWidget(0, 3).findChildren(Button)
+            delete.click()
             self.assertFalse((self.folder / f"{key}.png").exists())
             self.assertNotIn(key, json.loads(self.store.index.read_text(encoding="utf-8")))
+
+    def test_library_edits_historical_templates_by_uuid(self):
+        app = QApplication.instance() or QApplication(["test", "-platform", "offscreen"])
+        image = np.zeros((48, 48, 3), np.uint8)
+        first, second = self.store.add([(image, "RetiredChar"), (image, "Starborn")])
+        translations = gettext.translation("ok", ROOT / "i18n", languages=["es_ES"])
+        self.enterContext(patch.object(og, "app", SimpleNamespace(tr=translations.gettext)))
+        tab = CharacterTab(self.manager)
+        tab.show()
+        self.addCleanup(tab.close)
+        for row, (current, new) in enumerate((("BaseChar", "Abby"), ("Starborn", "BaseChar"))):
+            edit, _ = tab.table.cellWidget(row, 3).findChildren(Button)
+            edit.click()
+            app.processEvents()
+            selector = tab.table.cellWidget(row, 1)
+            self.assertGreaterEqual(edit.width(), edit.sizeHint().width())
+            self.assertGreaterEqual(selector.width(), selector.sizeHint().width())
+            self.assertEqual(selector.currentData(), current)
+            self.assertEqual(selector.findData("RetiredChar"), -1)
+            selector.setCurrentIndex(selector.findData(new))
+        self.assertEqual(json.loads(self.store.index.read_bytes()), {first: "RetiredChar", second: "Starborn"})
+        first_edit, _ = tab.table.cellWidget(0, 3).findChildren(Button)
+        first_edit.click()
+        self.assertEqual(tab.table.item(0, 1).text(), tab.display_name("Abby"))
+        self.assertEqual(tab.table.cellWidget(1, 1).currentData(), "BaseChar")
+        second_edit, _ = tab.table.cellWidget(1, 3).findChildren(Button)
+        second_edit.click()
+        self.assertEqual(json.loads(self.store.index.read_bytes()), {first: "Abby", second: "BaseChar"})
+        self.assertTrue(all(slot.template_id is None for slot in self.manager.current_team))
