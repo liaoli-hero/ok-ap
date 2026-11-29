@@ -148,6 +148,31 @@ class TestAutoDialogTask(unittest.TestCase):
         task.run()
         self.assertEqual(task.click.call_count, 2)
 
+    def test_partial_recognition_above_threshold_does_not_reclick(self):
+        """三项点击后漏认一项（仍达阈值）不得当成换组重复点（回归）。"""
+        three = [_make_box(300, "甲"), _make_box(360, "乙"), _make_box(420, "丙")]
+        task, state = _build_task(options=list(three), config={"选择延迟(秒)": 0, "选第几个": 1})
+        task.run()
+        self.assertEqual(task.click.call_count, 1)
+
+        # 漏掉「丙」，剩两项，仍达到「最少选项数」
+        state["options"] = [_make_box(300, "甲"), _make_box(360, "乙")]
+        state["now"] = 110.0
+        task.run()
+        self.assertEqual(task.click.call_count, 1, "子集不应触发重复点击")
+
+        # 恢复三项
+        state["options"] = [_make_box(300, "甲"), _make_box(360, "乙"), _make_box(420, "丙")]
+        state["now"] = 120.0
+        task.run()
+        self.assertEqual(task.click.call_count, 1, "恢复后也不应重复点击")
+
+        # 真正换组（出现全新文字）才允许再点
+        state["options"] = [_make_box(300, "丁"), _make_box(360, "戊")]
+        state["now"] = 130.0
+        task.run()
+        self.assertEqual(task.click.call_count, 2)
+
     def test_partial_ocr_result_keeps_picked_state(self):
         """OCR 只认出部分选项时不得当作消失，恢复后不能重复点（回归）。"""
         options = [_make_box(300, "是"), _make_box(360, "否")]

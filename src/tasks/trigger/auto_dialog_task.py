@@ -120,12 +120,15 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
         except (TypeError, ValueError):
             delay = 3.0
 
-        # 新出现的一组选项：清掉上一组的已点记录，重新倒计时。
-        # 只在「组变化」时清，所以同一组连续显示仍受去重保护。
+        # 新出现的一组选项：重新倒计时。
         if texts != self._last_texts:
             self._last_texts = texts
-            self._picked_texts = ()
             self._pending_since = now
+            # 只有出现「上次点击那组里没有的文字」才算真的换组。
+            # 否则只是 OCR 漏字造成的集合变化（三项→两项→三项），
+            # 无条件清记录会让同一组被反复点击。
+            if self._picked_texts and not set(texts) <= set(self._picked_texts):
+                self._picked_texts = ()
             logger.info(f"自动选选项：检测到 {len(texts)} 项，{delay:g} 秒后自动选")
             if delay > 0:
                 return
@@ -134,8 +137,8 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
         if now - self._pending_since < delay:
             return
 
-        # 这组已经点过了，别重复
-        if texts == self._picked_texts:
+        # 这组（或它的子集，可能是 OCR 漏字）已经点过了，别重复
+        if self._picked_texts and set(texts) <= set(self._picked_texts):
             return
 
         target, why = self._pick(boxes)
