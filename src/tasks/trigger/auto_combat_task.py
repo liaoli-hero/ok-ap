@@ -9,7 +9,7 @@ class AutoCombatTask(BaseGameTask, TriggerTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = self.tr("自动战斗")
-        self.description = self.tr("队友先依次施放 R、E、Q，再换涂山小玉。小玉用普攻和重击蓄能，打完一次「与君结缘」再换人。")
+        self.description = self.tr("检测到进入战斗时自动战斗。")
         self.icon = Icons.Trigger
         self.combat = Combat(self, META)
 
