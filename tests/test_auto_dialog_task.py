@@ -148,6 +148,36 @@ class TestAutoDialogTask(unittest.TestCase):
         task.run()
         self.assertEqual(task.click.call_count, 2)
 
+    def test_ocr_failure_keeps_picked_state(self):
+        """点击后 OCR 异常不得清掉已点记录，恢复后不能重复点同一组（回归）。"""
+        options = [_make_box(300, "是"), _make_box(360, "否")]
+        task, state = _build_task(options=list(options), config={"选择延迟(秒)": 0, "选第几个": 1})
+        task.run()
+        self.assertEqual(task.click.call_count, 1)
+
+        # OCR 抛异常：本轮应完全跳过，不当作选项消失
+        task.ocr = mock.Mock(side_effect=RuntimeError("ocr boom"))
+        state["now"] = 110.0
+        task.run()
+        self.assertEqual(task.click.call_count, 1)
+        self.assertNotEqual(task._picked_texts, ())
+
+        # OCR 恢复，同样这组选项还在屏幕上：不得再点
+        task.ocr = mock.Mock(side_effect=lambda *a, **kw: state["options"])
+        state["options"] = list(options)
+        state["now"] = 120.0
+        task.run()
+        self.assertEqual(task.click.call_count, 1)
+
+        # 真正消失后再出现，才允许再点一次
+        state["options"] = []
+        state["now"] = 130.0
+        task.run()
+        state["options"] = [_make_box(300, "是"), _make_box(360, "否")]
+        state["now"] = 140.0
+        task.run()
+        self.assertEqual(task.click.call_count, 2)
+
     def test_same_options_after_direct_replacement_can_click_again(self):
         """A 组点过 → 被 C 组（与 A 同文字）直接替换，C 组仍应能点（回归）。"""
         task, state = _build_task(

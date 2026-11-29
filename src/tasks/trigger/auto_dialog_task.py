@@ -59,12 +59,16 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
         return cfg.get(key, self.default_config.get(key))
 
     def _find_options(self):
-        """返回选项文字框列表，按纵向位置排序。"""
+        """返回选项文字框列表。
+
+        OCR 失败时返回 None，与「成功识别但没有文字」（返回 []）区分开：
+        前者不能当作选项消失，否则会把已点记录清掉，恢复后重复点击同一组。
+        """
         try:
             boxes = self.ocr(*OPTION_AREA)
         except Exception as e:
             logger.debug(f"自动选选项：OCR 失败 {e}")
-            return []
+            return None
         if not boxes:
             return []
         return sorted(boxes, key=lambda b: (b.y, b.x))
@@ -91,8 +95,11 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
             min_opts = 2
 
         boxes = self._find_options()
+        if boxes is None:
+            # OCR 异常：本轮不做任何判断，保留全部状态，等下一帧
+            return
         if len(boxes) < min_opts:
-            # 选项消失，状态归零，等下一组。
+            # 确认没有选项了（不是识别失败），状态归零，等下一组。
             # _picked_texts 也要清：否则下一组文字完全相同（例如循环询问「是/否」）
             # 时会被误判成"已点过"而永远跳过。
             self._last_texts = ()
