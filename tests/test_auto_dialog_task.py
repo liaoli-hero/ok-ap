@@ -148,6 +148,27 @@ class TestAutoDialogTask(unittest.TestCase):
         task.run()
         self.assertEqual(task.click.call_count, 2)
 
+    def test_same_options_after_direct_replacement_can_click_again(self):
+        """A 组点过 → 被 C 组（与 A 同文字）直接替换，C 组仍应能点（回归）。"""
+        task, state = _build_task(
+            options=[_make_box(300, "是"), _make_box(360, "否")],
+            config={"选择延迟(秒)": 0, "选第几个": 1},
+        )
+        task.run()
+        self.assertEqual(task.click.call_count, 1)
+
+        # B 组直接出现，中间没有「选项消失」阶段
+        state["options"] = [_make_box(300, "甲"), _make_box(360, "乙")]
+        state["now"] = 110.0
+        task.run()
+        self.assertEqual(task.click.call_count, 2)
+
+        # C 组与 A 组文字完全相同，直接替换 B
+        state["options"] = [_make_box(300, "是"), _make_box(360, "否")]
+        state["now"] = 120.0
+        task.run()
+        self.assertEqual(task.click.call_count, 3)
+
     def test_new_options_restart_countdown(self):
         """换了一组选项要重新计时，不能沿用上一组的时间。"""
         first = [_make_box(300, "选项甲"), _make_box(360, "选项乙")]

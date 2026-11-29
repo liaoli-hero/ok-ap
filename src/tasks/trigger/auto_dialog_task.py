@@ -108,9 +108,11 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
         except (TypeError, ValueError):
             delay = 3.0
 
-        # 新出现的一组选项：开始倒计时
+        # 新出现的一组选项：清掉上一组的已点记录，重新倒计时。
+        # 只在「组变化」时清，所以同一组连续显示仍受去重保护。
         if texts != self._last_texts:
             self._last_texts = texts
+            self._picked_texts = ()
             self._pending_since = now
             logger.info(f"自动选选项：检测到 {len(texts)} 项，{delay:g} 秒后自动选")
             if delay > 0:
