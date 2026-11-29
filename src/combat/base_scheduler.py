@@ -17,10 +17,26 @@ class BaseScheduler:
     def __init__(self, combat: Combat) -> None:
         self.combat = combat
         self._opening = True
+        self._last_break_press = -float("inf")
 
     def run(self) -> None:
-        for _ in self.combat.frames():
-            self.step()
+        previous = self.combat.frame_action
+        self.combat.frame_action = self.try_break_shield
+        try:
+            for _ in self.combat.frames():
+                self.step()
+        finally:
+            self.combat.frame_action = previous
+
+    def try_break_shield(self) -> bool:
+        if not self.combat.state.boss.can_break_shield:
+            return False
+        # 按键后提示会短暂保留；若第一次输入被技能动作挡住，仍可在窗口内重试。
+        now = self.combat.task.active_time()
+        if now - self._last_break_press >= 0.35:
+            self._last_break_press = now
+            self.combat.task.send_key("f")
+        return True
 
     def step(self) -> None:
         combat = self.combat

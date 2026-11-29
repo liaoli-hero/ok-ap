@@ -15,7 +15,7 @@ from src.combat.base_scheduler import BaseScheduler
 from src.combat.combat_state import CombatState, SlotState
 from src.combat.team_manager import TeamManager, TeamSlot
 from src.combat.team_manager import team_manager as default_team_manager
-from src.image.combat_hud import battle_visible
+from src.image.combat_hud import BossState, battle_visible
 from src.image.team_portraits import SLOT_COUNT
 
 if TYPE_CHECKING:
@@ -74,6 +74,7 @@ class Combat:
         self._scheduler_factory: Callable[[Combat], BaseScheduler] = self.meta["scheduler"]
         self._validate_scheduler_factory()
         self._scheduler: BaseScheduler | None = None
+        self.frame_action: Callable[[], bool] | None = None
         self._dispatch_lock = Lock()
         self.state = CombatState()
         self.chars: list[BaseChar] = []
@@ -223,6 +224,7 @@ class Combat:
         self.state.end_reason = ""
         self.state.started_at = now
         self.state.set_current(index, now)
+        self.state.read_hud(frame)
         if chars != previous:
             names = [self.task.tr(self.team_manager.factory.display_msgid(char.char_name)) for char in chars]
             self.task.info_set("Chars", ", ".join(names))
@@ -263,17 +265,26 @@ class Combat:
         return char
 
     def update_state(self, frame: np.ndarray | None = None) -> BaseChar | None:
-        """将 HUD 确认的出战槽位同步到全队。HUD 暂时不可读时保留上一次确认值。"""
-        in_team, index, count = self.team_manager.team_state(self.task.frame if frame is None else frame)
+        """从同一帧更新槽位、元素印记和首领状态。演出期间保留已确认的队员和印记。"""
+        if frame is None:
+            frame = self.task.frame
+        in_team, index, count = self.team_manager.team_state(frame)
         if not in_team or count != len(self.chars) or not 0 <= index < count:
+            self.state.boss = BossState()
             return None
         self.state.set_current(index, self.task.active_time())
+        self.state.read_hud(frame)
         return self.chars[index]
+
+    def handle_frame_action(self) -> bool:
+        """调度器可以消费当前帧，在技能、普攻或切人之前插入优先动作。"""
+        return self.state.active and self.frame_action is not None and self.frame_action()
 
     def _leave(self, reason: str) -> bool:
         self.state.active = False
         self.state.skip_combat_check = False
         self.state.end_reason = reason
+        self.state.clear_hud()
         if isinstance(scene := self.task.scene, CombatScene):
             scene.checked.discard(self)
         return False
@@ -336,6 +347,7 @@ class Combat:
         if self.state.active and not self.state.skip_combat_check:
             self.update_state()
             self.check_combat()
+            self.handle_frame_action()
 
     def sleep(self, seconds: float, check_combat: bool = True) -> None:
         previous = self.state.skip_combat_check
@@ -354,6 +366,9 @@ class Combat:
         last_send = -1.0
         for frame in self.task.loop(time_out=self.switch_char_time_out, raise_if_time_out=False):
             observed = self.update_state(frame)
+            if self.handle_frame_action():
+                self.check_combat()
+                continue
             if observed is target:
                 if post_action is not None:
                     post_action(target)
@@ -391,7 +406,8 @@ class Combat:
                 if self.is_char_dead():
                     raise CharDeadException(self.state.end_reason)
                 return
-            yield frame
+            if not self.handle_frame_action():
+                yield frame
             if not self.state.active:
                 return
 

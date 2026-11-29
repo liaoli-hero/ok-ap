@@ -10,7 +10,6 @@ from ok.task.TaskExecutor import TaskExecutor
 
 from src.char.starborn import Starborn
 from src.char.tushan_xiaoyu import TushanXiaoyu
-from src.image.xiaoyu_fan import FanReading
 from src.combat import (
     META,
     BaseChar,
@@ -19,6 +18,7 @@ from src.combat import (
     CharFactory,
     Combat,
     CombatScene,
+    CombatState,
     CombatTeamError,
     NotInCombatException,
     SlotState,
@@ -27,6 +27,9 @@ from src.combat import (
 )
 from src.combat.team_manager import TeamSlot
 from src.core.base_game_task import BaseGameTask
+from src.image.combat_hud import BossState
+from src.image.element_marks import ELEMENTS
+from src.image.xiaoyu_fan import FanReading
 
 
 class GameTask(BaseGameTask):
@@ -70,6 +73,88 @@ def make_combat(task=None, *, meta=META):
 
 
 class TestCombatState(unittest.TestCase):
+    def test_shared_hud_gaps_and_new_fights(self):
+        combat = make_combat()
+        empty = dict.fromkeys(ELEMENTS, 0)
+        marks = empty | {"ice": 5, "dark": 2}
+        with (patch("src.combat.combat_state.read_element_marks", return_value=marks),
+              patch("src.combat.combat_state.read_boss_state", return_value=BossState(can_break_shield=True))):
+            self.assertTrue(combat.in_combat())
+            ally = combat.chars[2]
+            self.assertEqual(ally.state.element_marks, marks)
+            self.assertTrue(ally.state.boss.can_break_shield)
+            combat.task.hud = (False, -1, 0)
+            self.assertIsNone(combat.update_state())
+            self.assertEqual(ally.state.element_marks, marks)
+            self.assertEqual(ally.state.boss, BossState())
+        combat.combat_end()
+        self.assertEqual(ally.state.element_marks, empty)
+        combat.task.hud = (True, 1, 3)
+        self.assertTrue(combat.in_combat())
+        self.assertEqual(combat.state.element_marks, empty)
+        self.assertEqual(combat.state.boss, BossState())
+
+    def test_shield_prompt_preempts_a_character_mid_action_and_retries(self):
+        class Attacker(BaseChar):
+            def do_perform(self):
+                for _ in self.action_frames(3):
+                    if "e" not in self.task.sent_keys:
+                        self.task.send_key("e")
+                    else:
+                        self.task.send_key("q")
+                        self.task.battle_visible = False
+                        self.check_combat()
+
+        combat = make_combat()
+        task = combat.task
+        combat.team_manager.factory.default_char_cls = Attacker
+        presses = []
+
+        def key(key):
+            presses.append((key, task.now))
+            task.sent_keys.append(key)
+
+        def boss(frame):
+            visible = presses and presses[0][1] < task.now < presses[0][1] + .85
+            return BossState(can_break_shield=bool(visible))
+
+        task.send_key = key
+        with patch("src.combat.combat_state.read_boss_state", side_effect=boss):
+            self.assertTrue(combat.combat_once())
+        self.assertEqual(task.sent_keys, ["e", "f", "f", "q"])
+        self.assertGreaterEqual(presses[2][1] - presses[1][1], .35)
+        self.assertIsNone(combat.frame_action)
+
+    def test_one_frame_glare_does_not_remove_neighboring_marks_or_delay_a_prompt(self):
+        state = CombatState()
+        marks = dict.fromkeys(ELEMENTS, 0) | {"water": 2, "wood": 3}
+        glare = marks | {"wood": 2}
+        prompt = BossState(can_break_shield=True)
+        with (patch("src.combat.combat_state.read_element_marks", side_effect=[marks, glare, marks, glare, glare]),
+              patch("src.combat.combat_state.read_boss_state", side_effect=[BossState(), prompt] + [BossState()] * 3)):
+            state.read_hud(None)
+            state.read_hud(None)
+            self.assertEqual(state.element_marks, marks)
+            self.assertEqual(state.boss, prompt)
+            for expected in (marks, marks, glare):
+                state.read_hud(None)
+                self.assertEqual(state.element_marks, expected)
+
+    def test_shield_prompt_during_a_switch_is_consumed_before_the_next_action(self):
+        class SwitchingScheduler(BaseScheduler):
+            def step(self):
+                self.combat.switch_to(self.combat.chars[1], lambda char: char.task.send_key("q"))
+                self.combat.task.battle_visible = False
+
+        combat = make_combat(meta=META | {"scheduler": SwitchingScheduler})
+
+        def boss(frame):
+            return BossState(can_break_shield=combat.task.sent_keys == ["2"])
+
+        with patch("src.combat.combat_state.read_boss_state", side_effect=boss):
+            self.assertTrue(combat.combat_once())
+        self.assertEqual(combat.task.sent_keys, ["2", "f", "q"])
+
     def test_all_characters_see_perform_and_confirmed_switch_at_the_same_time(self):
         combat = make_combat()
         state = combat.state

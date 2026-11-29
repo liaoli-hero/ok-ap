@@ -1,5 +1,8 @@
 from dataclasses import dataclass, field
 
+from src.image.combat_hud import BossState, read_boss_state
+from src.image.element_marks import ELEMENTS, read_element_marks
+
 
 @dataclass
 class SlotState:
@@ -22,12 +25,33 @@ class CombatState:
     end_reason: str = ""
     skip_combat_check: bool = False
     freeze_durations: list[tuple[float, float, float]] = field(default_factory=list)
+    element_marks: dict[str, int] = field(default_factory=lambda: dict.fromkeys(ELEMENTS, 0))
+    boss: BossState = field(default_factory=BossState)
+    _previous_marks: dict[str, int] | None = field(default=None, init=False, repr=False, compare=False)
+
+    def read_hud(self, frame) -> None:
+        marks = read_element_marks(frame)
+        # 印记生成、消耗时的光效可短暂遮住相邻球。入战直接取值，之后逐元素确认变化。
+        if self._previous_marks is None:
+            self.element_marks = marks.copy()
+        else:
+            for element, count in marks.items():
+                if count == self._previous_marks[element]:
+                    self.element_marks[element] = count
+        self._previous_marks = marks
+        self.boss = read_boss_state(frame)
+
+    def clear_hud(self) -> None:
+        self.element_marks = dict.fromkeys(ELEMENTS, 0)
+        self._previous_marks = None
+        self.boss = BossState()
 
     def reset_team(self, team_size: int) -> None:
         self.current_index = None
         self.slots = tuple(SlotState() for _ in range(team_size))
         self.started_at = 0.0
         self.freeze_durations.clear()
+        self.clear_hud()
 
     def set_current(self, index: int, now: float) -> None:
         """同一次 HUD 确认同时记录切出和切入。重复看到同一角色时保留原时间。"""

@@ -104,7 +104,7 @@ class BaseChar:
             observed = self.combat.update_state(frame)
             if not self.is_current_char or not self.state.active:
                 return
-            if observed is self:
+            if observed is self and not self.combat.handle_frame_action():
                 yield frame
             self.sleep(0.06)
 

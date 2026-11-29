@@ -24,6 +24,7 @@ Python 模块文件统一用 `snake_case.py`，`tests/` 中的测试文件用 `t
 | `src/char/` | 角色身份、专属动作 `BaseChar.do_perform()` 和切入条件 |
 | `src/combat/` | `meta.py` 的 `META` 字典声明默认调度器和三名队员。`Combat` 校验元数据与实机队伍，管理战斗生命周期和切人。`CombatState` 保存全队状态，`BaseScheduler` 决定行动和轮换，`TeamManager` 与 `CharFactory` 识别和实例化队员 |
 | `src/image/team_portraits.py` | 客户区队伍槽位裁剪、出战标记和头像相似度计算 |
+| `src/image/combat_hud.py`、`src/image/element_marks.py` | 战斗与技能 HUD、首领架势状态、全队元素印记计数 |
 | `src/data/char_templates.py` | 本机角色头像和 UUID 绑定索引的读写 |
 | `src/interaction/` | 窗口与键鼠：`GameInteraction`（自定义后台输入）、`Mouse`、`ScreenPosition` |
 | `src/image/` | 图像算法：`rotated_template`（旋转模板匹配）、`stability`（图像指纹）、`frame_processes`、`hsv_config`、`button_detector`（固定 Box 按钮检测，无 OCR）、`glow_target_detector`（可射击光圈，HSV+圆弧拟合）、`treasure_band_detector`（开锁颜色带，HSV+连通域）、`rhythm_detector`（音游音符及长条头尾）、`jenga_detector`（祖赞卡之梯的悬挂图腾与塔顶） |
@@ -96,6 +97,16 @@ ok-script 维护安装根目录的 `configs/`（任务参数和界面设置）�
 `combat.frames()` 在每个调度帧同步队伍 HUD 并检查脱战。需要在动作中途读取最新出战角色时，可用新帧调用
 `combat.update_state(frame)`。一次确认会用同一时刻更新切出和切入双方，HUD 短暂消失时保留上次确认的槽位。
 `combat.switch_to(target)` 负责按键、等待和确认，返回时全队已能读到切换结果。
+
+`combat.state.element_marks` 按元素保存数量。火、水、冰、风、木、地、雷、光、暗依次对应
+`fire`、`water`、`ice`、`wind`、`wood`、`earth`、`lightning`、`light`、`dark`。九个键始终存在，缺少的元素为 0。
+血条上方每颗小球计一层，带罗马数字 V 的大球计五层。入战时直接读取，后续按元素用连续两次读数确认变化。
+角色演出遮住队伍 HUD 时保留上次确认的印记，脱战时清零。
+
+首领架势条显示 FURY 时 `combat.state.boss.fury` 为真，显示 BREAK 时 `combat.state.boss.broken` 为真。
+首领血条可见，并出现带 F 键帽的金色破盾图标时，`combat.state.boss.can_break_shield` 为真。进入击破状态或队伍 HUD 消失时关闭破盾提示。
+内置调度器在看到提示的当前帧优先按 F，连招、切人等待和战斗睡眠检查均可触发。提示持续时每隔至少 0.35 秒重试，消失后继续原动作。
+自定义调度器覆写整个 `run()` 时可自行读取上述状态，继承内置 `run()` 时可覆写 `try_break_shield()` 调整响应。
 
 默认 `BaseScheduler` 调用出战角色的 `perform()`，动作返回后选择下一位。
 它排除优先级为 `SwitchPriority.NO` 的队员，在最高优先级中优先选择切人冷却已结束、最久未上场的角色。
