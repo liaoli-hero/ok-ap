@@ -43,11 +43,12 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
         )
         self.icon = Icons.Trigger
 
-        self.default_config = {
+        # 保留 TriggerTask 的 _enabled，否则配置加载时会丢弃已保存的开关。
+        self.default_config.update({
             "选择延迟(秒)": 3.0,
             "选第几个": 1,
             "_最少选项数": 2,
-        }
+        })
 
         self._last_texts = ()
         self._picked_texts = ()
