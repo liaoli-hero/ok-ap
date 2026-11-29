@@ -41,6 +41,8 @@ def _build_task(options=None, config=None):
     task.active_time = mock.Mock(side_effect=lambda: state["now"])
     task.ocr = mock.Mock(side_effect=lambda *a, **kw: state["options"])
     task.click = mock.Mock()
+    # 默认视为「在剧情对话中」，闸门单独用例验证
+    task._in_dialog = mock.Mock(return_value=True)
     return task, state
 
 
@@ -50,6 +52,14 @@ class TestAutoDialogTask(unittest.TestCase):
     def test_no_options_does_nothing(self):
         """没有任何文字时不应点击，也不应记状态。"""
         task, _ = _build_task(options=[])
+        task.run()
+        task.click.assert_not_called()
+        self.assertEqual(task._last_texts, ())
+
+    def test_gate_blocks_outside_dialog(self):
+        """底部没有对话框时，中部有文字也不动作（防止大世界 UI 被误判）。"""
+        task, _ = _build_task(options=[_make_box(300, "狼嚎平原"), _make_box(360, "230m")])
+        task._in_dialog = mock.Mock(return_value=False)
         task.run()
         task.click.assert_not_called()
         self.assertEqual(task._last_texts, ())

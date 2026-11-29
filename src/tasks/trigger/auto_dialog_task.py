@@ -16,6 +16,8 @@
     不是"最有用的那个"。想按关键词挑，用 PREFER_KEYWORDS。
 """
 
+import re
+
 from ok import Logger, TriggerTask
 
 from src.core.base_game_task import BaseGameTask
@@ -24,11 +26,22 @@ from src.icons import Icons
 logger = Logger.get_logger(__name__)
 
 # 选项区域：屏幕中上部。对话框在底部，所以这块有字基本就是选项
-OPTION_AREA = (0.18, 0.22, 0.82, 0.66)
+OPTION_AREA = (0.25, 0.34, 0.75, 0.58)
+
+# 剧情对话框区域（屏幕底部）。只作为「是否在剧情里」的闸门：
+# 底部没字就完全不动，避免把大世界的任务追踪、地名、距离当成选项去点。
+DIALOG_AREA = (0.10, 0.70, 0.90, 0.95)
 
 # 关键词优先：选项文字里含这些词就优先选它，比序号更聪明
 # 留空则完全按「选第几个」走
 PREFER_KEYWORDS = ()
+
+# 选项文字的长度范围。太短/太长基本都不是对话分支
+MIN_TEXT_LEN = 1
+MAX_TEXT_LEN = 16
+
+# 明显不是选项的文本：纯数字、距离、等级、百分比
+_JUNK_RE = re.compile(r"^[\s\d\.]*(m|km|Lv\.?\s*\d*|%)?$", re.IGNORECASE)
 
 
 class AutoDialogTask(BaseGameTask, TriggerTask):
@@ -58,6 +71,13 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
         cfg = self.config if self.config else self.default_config
         return cfg.get(key, self.default_config.get(key))
 
+    def _in_dialog(self):
+        """底部是否有对话框文字。粗判当前是否处于剧情对话中。"""
+        try:
+            return bool(self.ocr(*DIALOG_AREA))
+        except Exception:
+            return False
+
     def _find_options(self):
         """返回选项文字框列表。
 
@@ -71,7 +91,15 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
             return None
         if not boxes:
             return []
-        return sorted(boxes, key=lambda b: (b.y, b.x))
+        kept = []
+        for box in boxes:
+            text = (getattr(box, "name", "") or "").strip()
+            if not (MIN_TEXT_LEN <= len(text) <= MAX_TEXT_LEN):
+                continue
+            if _JUNK_RE.match(text):
+                continue
+            kept.append(box)
+        return sorted(kept, key=lambda b: (b.y, b.x))
 
     def _pick(self, boxes):
         """按关键词优先，其次按序号。"""
@@ -93,6 +121,14 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
             min_opts = int(self._cfg("_最少选项数"))
         except (TypeError, ValueError):
             min_opts = 2
+
+        # 前置闸门：不在剧情对话中就直接退出，状态清零。
+        # 大世界里底部是空的，这一步能挡掉绝大多数误判。
+        if not self._in_dialog():
+            self._last_texts = ()
+            self._picked_texts = ()
+            self._pending_since = 0.0
+            return
 
         boxes = self._find_options()
         if boxes is None:
