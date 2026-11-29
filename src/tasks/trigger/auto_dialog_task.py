@@ -92,8 +92,11 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
 
         boxes = self._find_options()
         if len(boxes) < min_opts:
-            # 选项消失，状态归零，等下一组
+            # 选项消失，状态归零，等下一组。
+            # _picked_texts 也要清：否则下一组文字完全相同（例如循环询问「是/否」）
+            # 时会被误判成"已点过"而永远跳过。
             self._last_texts = ()
+            self._picked_texts = ()
             self._pending_since = 0.0
             return
 
