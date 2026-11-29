@@ -1,6 +1,6 @@
-from src.combat.base_scheduler import BaseScheduler
+from src.combat.default_scheduler import DefaultScheduler
 
 META = {
-    "scheduler": BaseScheduler,
+    "scheduler": DefaultScheduler,
     "chars": (None, None, None),
 }

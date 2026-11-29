@@ -3,6 +3,7 @@ from src.combat.base_scheduler import BaseScheduler
 from src.combat.char_factory import CharFactory, CharSpec
 from src.combat.combat import CharDeadException, Combat, CombatScene, CombatTeamError, NotInCombatException
 from src.combat.combat_state import CombatState, SlotState
+from src.combat.default_scheduler import DefaultScheduler
 from src.combat.meta import META
 from src.combat.team_manager import TeamManager
 
@@ -17,6 +18,7 @@ __all__ = [
     "CombatScene",
     "CombatState",
     "CombatTeamError",
+    "DefaultScheduler",
     "NotInCombatException",
     "SlotState",
     "SwitchPriority",

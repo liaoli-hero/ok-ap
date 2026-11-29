@@ -22,7 +22,7 @@ Python 模块文件统一用 `snake_case.py`，`tests/` 中的测试文件用 `t
 | `src/core/game_window.py` | 定位游戏窗口，手动截图时恢复窗口、确认前台焦点并获取新帧 |
 | `src/core/user_data.py` | 项目自行持久化的角色模板、账号覆盖和日常汇总路径 |
 | `src/char/` | 角色身份、专属动作 `BaseChar.do_perform()` 和切入条件 |
-| `src/combat/` | `meta.py` 的 `META` 字典声明默认调度器和三名队员。`Combat` 校验元数据与实机队伍，管理战斗生命周期和切人。`CombatState` 保存全队状态，`BaseScheduler` 决定行动和轮换，`TeamManager` 与 `CharFactory` 识别和实例化队员 |
+| `src/combat/` | `meta.py` 的 `META` 字典声明默认调度器和三名队员。`Combat` 校验元数据与实机队伍，管理战斗生命周期和切人。`CombatState` 保存全队状态，`BaseScheduler` 定义调度接口，`DefaultScheduler` 决定默认行动和轮换，`TeamManager` 与 `CharFactory` 识别和实例化队员 |
 | `src/image/team_portraits.py` | 客户区队伍槽位裁剪、出战标记和头像相似度计算 |
 | `src/image/combat_hud.py`、`src/image/element_marks.py` | 战斗与技能 HUD、首领架势状态、全队元素印记计数 |
 | `src/data/char_templates.py` | 本机角色头像和 UUID 绑定索引的读写 |
@@ -105,31 +105,32 @@ ok-script 维护安装根目录的 `configs/`（任务参数和界面设置）�
 
 首领架势条显示 FURY 时 `combat.state.boss.fury` 为真，显示 BREAK 时 `combat.state.boss.broken` 为真。
 首领血条可见，并出现带 F 键帽的金色破盾图标时，`combat.state.boss.can_break_shield` 为真。进入击破状态或队伍 HUD 消失时关闭破盾提示。
-内置调度器在看到提示的当前帧优先按 F，连招、切人等待和战斗睡眠检查均可触发。提示持续时每隔至少 0.35 秒重试，消失后继续原动作。
-自定义调度器覆写整个 `run()` 时可自行读取上述状态，继承内置 `run()` 时可覆写 `try_break_shield()` 调整响应。
+`DefaultScheduler.run()` 在看到提示的当前帧优先按 F，连招、切人等待和战斗睡眠检查均可触发。提示持续时每隔至少 0.35 秒重试，消失后继续原动作。
 
-默认 `BaseScheduler` 调用出战角色的 `perform()`，动作返回后选择下一位。
+`DefaultScheduler.step()` 调用出战角色的 `perform()`，动作返回后选择下一位。
 它排除优先级为 `SwitchPriority.NO` 的队员，在最高优先级中优先选择切人冷却已结束、最久未上场的角色。
 
 `BaseChar` 与星临者依次使用就绪的 R、E、Q，根据充能环和冷却秒数确认施放。涂山小玉使用同一套技能顺序。
 在角色管理中将头像绑定为「涂山小玉」后，每轮先由另外两名队员各完成一次行动，再切入小玉。开战时小玉已经在场也会先让队友行动。
 小玉打完技能后用普攻衔接长按重击积攒缘结值。缘结值满 100 点或星决技施放成功都能触发「与君结缘」，蓄能中星决技转为就绪也会施放。
 效果生效后粉色扇面逐渐合拢，小玉持续短按普攻至效果结束。扇子受特效遮挡时，按已确认生效的时间和最后可见的开度等待。整场未触发时，小玉会持续攻击到脱战。[涂山小玉技能说明](https://wiki.biligame.com/ap/涂山小玉)
-可以按需要覆写以下方法。
+自定义打法从 `src.combat` 导入所需的基类。
 
-| 调度器方法 | 适用场景 |
-|------------|----------|
-| `choose_switch_target(current)` | 调整轮换顺序，保留角色的专属动作 |
-| `step()` | 每个战斗帧自行选择技能、按键、切人或角色动作 |
-| `run()` | 接管整场流程，按需迭代 `self.combat.frames()` 获取有效战斗帧 |
+| 继承的类 | 实现或覆写的方法 | 适用场景 |
+|----------|------------------|----------|
+| `BaseScheduler` | `run()` | 唯一的抽象方法。接管整场流程，按需迭代 `self.combat.frames()`，自行决定破盾时机 |
+| `DefaultScheduler` | `choose_switch_target(current)` | 调整轮换顺序，沿用角色的专属动作和自动破盾 |
+| `DefaultScheduler` | `step()` | 由默认循环优先处理破盾，再逐帧执行自定义技能、按键或切人 |
+| `DefaultScheduler` | `try_break_shield()` | 自定义破盾响应，返回 `True` 时本帧跳过常规动作 |
 
+旧脚本中直接配置或实例化 `BaseScheduler` 的位置改用 `DefaultScheduler`。依赖默认循环的子类也改为继承 `DefaultScheduler`，包括通过 `super().run()` 调用默认循环的写法。
 迁移已有打法时，把战前直接赋给 `combat.scheduler` 的实例改为在 `META["scheduler"]` 中配置类或工厂。移除调度方法原有的 `combat` 形参，方法内通过 `self.combat` 访问当前战斗。
 
 ### 自定义战斗元数据
 
 自定义战斗的 `meta.py` 只声明一个 `META` 字典。调用 `Combat(task, META)` 时会校验两个必填键。
 
-- `scheduler` 填写 `BaseScheduler` 子类，或接收一个 `combat` 参数并为它返回全新调度器的工厂，例如 `lambda combat: ComboScheduler(combat, skill="e")`。自定义构造函数调用 `super().__init__(combat)` 后，可以通过 `self.combat` 读取已就绪的队伍，在实例中保存本场角色引用和连招进度。
+- `scheduler` 填写可实例化的 `BaseScheduler` 子类（内置值为 `DefaultScheduler`），或接收一个 `combat` 参数并为它返回全新调度器的工厂，例如 `lambda combat: ComboScheduler(combat, skill="e")`。自定义构造函数调用 `super().__init__(combat)` 后，可以通过 `self.combat` 读取已就绪的队伍，在实例中保存本场角色引用和连招进度。
 - `chars` 包含三项。具名项可以是内置角色类或该角色的自定义子类。直接继承 `BaseChar` 的独立实现按类名匹配已有头像绑定。每个 `None` 接受任意队员，使用识别出的内置类，未知头像使用 `BaseChar`。一人或两人队伍包含所有具名队员时也可使用这份元数据。
 
 同一稳定角色只能声明一次，包括为同一角色编写的不同子类。加载队伍时，缺少必需队员、重复识别同一角色或两个槽位命中同一未命名头像模板，都会在调度开始前抛出 `CombatTeamError`。
@@ -139,7 +140,7 @@ ok-script 维护安装根目录的 `configs/`（任务参数和界面设置）�
 
 ```python
 from src.char.starborn import Starborn
-from src.combat import BaseScheduler
+from src.combat import DefaultScheduler
 
 
 class SkillStarborn(Starborn):
@@ -147,7 +148,7 @@ class SkillStarborn(Starborn):
         self.task.send_key("e")
 
 
-class SkillScheduler(BaseScheduler):
+class SkillScheduler(DefaultScheduler):
     def __init__(self, combat):
         super().__init__(combat)
         self.actor = combat.require_char(SkillStarborn)
