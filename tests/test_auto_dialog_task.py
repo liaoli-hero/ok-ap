@@ -1,0 +1,152 @@
+"""自动选选项任务单元测试。
+
+覆盖判定链路：选项识别 -> 延迟倒计时 -> 点击 -> 去重 -> 状态重置。
+所有用例都用 mock 的 ocr / click / active_time，不依赖真实截图与游戏窗口。
+"""
+
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from src.tasks.trigger.auto_dialog_task import AutoDialogTask
+
+
+def _make_box(y: int, name: str):
+    """构造一个只带 OCR 结果所需属性的假 Box（按 y 排序用）。"""
+    box = mock.MagicMock()
+    box.y = y
+    box.x = 100
+    box.name = name
+    return box
+
+
+def _build_task(options=None, config=None):
+    """构造 AutoDialogTask，ocr 与 click 全部替换为 mock。"""
+    executor = mock.MagicMock()
+    executor.debug = False
+    executor.frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    executor.pause_start = None
+    executor.method.width = 1920
+    executor.method.height = 1080
+    executor.device_manager.supported_ratio = 16 / 9
+
+    task = AutoDialogTask(executor, mock.MagicMock())
+    task.out_of_ratio = mock.Mock(return_value=False)
+
+    if config is not None:
+        task.config = dict(config)
+
+    state = {"now": 100.0, "options": list(options or [])}
+    task.active_time = mock.Mock(side_effect=lambda: state["now"])
+    task.ocr = mock.Mock(side_effect=lambda *a, **kw: state["options"])
+    task.click = mock.Mock()
+    return task, state
+
+
+class TestAutoDialogTask(unittest.TestCase):
+    """验证延迟选择、去重与状态重置。"""
+
+    def test_no_options_does_nothing(self):
+        """没有任何文字时不应点击，也不应记状态。"""
+        task, _ = _build_task(options=[])
+        task.run()
+        task.click.assert_not_called()
+        self.assertEqual(task._last_texts, ())
+
+    def test_below_min_options_does_nothing(self):
+        """只有一条文字（普通字幕）不算选项。"""
+        task, _ = _build_task(options=[_make_box(300, "你好")])
+        task.run()
+        task.click.assert_not_called()
+
+    def test_waits_for_delay_before_click(self):
+        """选项刚出现时不能立刻点，要等够「选择延迟」。"""
+        options = [_make_box(300, "选项甲"), _make_box(360, "选项乙")]
+        task, state = _build_task(options=options, config={"选择延迟(秒)": 3.0, "选第几个": 1})
+
+        task.run()  # t=100，开始倒计时
+        task.click.assert_not_called()
+
+        state["now"] = 101.5  # 过了 1.5 秒
+        task.run()
+        task.click.assert_not_called()
+
+        state["now"] = 103.1  # 过了 3.1 秒
+        task.run()
+        task.click.assert_called_once()
+        self.assertIs(task.click.call_args[0][0], options[0])
+
+    def test_zero_delay_clicks_immediately(self):
+        """延迟设为 0 时，第一个轮次就应点击。"""
+        options = [_make_box(300, "选项甲"), _make_box(360, "选项乙")]
+        task, _ = _build_task(options=options, config={"选择延迟(秒)": 0, "选第几个": 1})
+        task.run()
+        task.click.assert_called_once()
+
+    def test_does_not_repeat_same_options(self):
+        """同一组选项点过一次后，再次轮询不应重复点击。"""
+        options = [_make_box(300, "选项甲"), _make_box(360, "选项乙")]
+        task, state = _build_task(options=options, config={"选择延迟(秒)": 0, "选第几个": 1})
+
+        task.run()
+        task.click.assert_called_once()
+
+        state["now"] = 110.0
+        task.run()
+        task.run()
+        self.assertEqual(task.click.call_count, 1)
+
+    def test_picks_configured_index(self):
+        """「选第几个」= 2 时应点第二条。"""
+        options = [
+            _make_box(300, "选项甲"),
+            _make_box(360, "选项乙"),
+            _make_box(420, "选项丙"),
+        ]
+        task, _ = _build_task(options=options, config={"选择延迟(秒)": 0, "选第几个": 2})
+        task.run()
+        task.click.assert_called_once()
+        self.assertIs(task.click.call_args[0][0], options[1])
+
+    def test_resets_after_options_disappear(self):
+        """选项消失后状态归零，新一组选项重新计时并可再点。"""
+        first = [_make_box(300, "选项甲"), _make_box(360, "选项乙")]
+        task, state = _build_task(options=first, config={"选择延迟(秒)": 0, "选第几个": 1})
+
+        task.run()
+        self.assertEqual(task.click.call_count, 1)
+
+        state["options"] = []  # 选项消失
+        state["now"] = 120.0
+        task.run()
+        self.assertEqual(task._last_texts, ())
+
+        second = [_make_box(300, "选项丙"), _make_box(360, "选项丁")]
+        state["options"] = second
+        state["now"] = 130.0
+        task.run()
+        self.assertEqual(task.click.call_count, 2)
+
+    def test_new_options_restart_countdown(self):
+        """换了一组选项要重新计时，不能沿用上一组的时间。"""
+        first = [_make_box(300, "选项甲"), _make_box(360, "选项乙")]
+        task, state = _build_task(options=first, config={"选择延迟(秒)": 5.0, "选第几个": 1})
+
+        task.run()  # t=100 开始计时
+        task.click.assert_not_called()
+
+        second = [_make_box(300, "选项丙"), _make_box(360, "选项丁")]
+        state["options"] = second
+        state["now"] = 104.0  # 距第一组 4 秒，但距新组 0 秒
+        task.run()
+        task.click.assert_not_called()
+
+        state["now"] = 109.1  # 新组出现 5.1 秒后
+        task.run()
+        task.click.assert_called_once()
+        self.assertIs(task.click.call_args[0][0], second[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
