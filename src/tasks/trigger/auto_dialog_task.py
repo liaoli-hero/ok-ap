@@ -98,13 +98,18 @@ class AutoDialogTask(BaseGameTask, TriggerTask):
         if boxes is None:
             # OCR 异常：本轮不做任何判断，保留全部状态，等下一帧
             return
-        if len(boxes) < min_opts:
-            # 确认没有选项了（不是识别失败），状态归零，等下一组。
+        if not boxes:
+            # 一个字都没认出来：确认没有选项了，状态归零，等下一组。
             # _picked_texts 也要清：否则下一组文字完全相同（例如循环询问「是/否」）
             # 时会被误判成"已点过"而永远跳过。
             self._last_texts = ()
             self._picked_texts = ()
             self._pending_since = 0.0
+            return
+
+        if len(boxes) < min_opts:
+            # 认出了文字但不足「最少选项数」：多半是 OCR 漏字（短词、低对比度）。
+            # 不能当成选项消失，否则记录被清掉、下一轮识别恢复后会重复点同一组。
             return
 
         now = self.active_time()

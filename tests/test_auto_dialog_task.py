@@ -148,6 +148,35 @@ class TestAutoDialogTask(unittest.TestCase):
         task.run()
         self.assertEqual(task.click.call_count, 2)
 
+    def test_partial_ocr_result_keeps_picked_state(self):
+        """OCR 只认出部分选项时不得当作消失，恢复后不能重复点（回归）。"""
+        options = [_make_box(300, "是"), _make_box(360, "否")]
+        task, state = _build_task(options=list(options), config={"选择延迟(秒)": 0, "选第几个": 1})
+        task.run()
+        self.assertEqual(task.click.call_count, 1)
+
+        # 只认出一条（漏了「否」），数量不足但字还在
+        state["options"] = [_make_box(300, "是")]
+        state["now"] = 110.0
+        task.run()
+        self.assertEqual(task.click.call_count, 1)
+        self.assertNotEqual(task._picked_texts, (), "部分识别不应清掉已点记录")
+
+        # 恢复两条，同一组仍在屏幕上：不得再点
+        state["options"] = [_make_box(300, "是"), _make_box(360, "否")]
+        state["now"] = 120.0
+        task.run()
+        self.assertEqual(task.click.call_count, 1)
+
+        # 真正一个字都没有之后，才允许重新点
+        state["options"] = []
+        state["now"] = 130.0
+        task.run()
+        state["options"] = [_make_box(300, "是"), _make_box(360, "否")]
+        state["now"] = 140.0
+        task.run()
+        self.assertEqual(task.click.call_count, 2)
+
     def test_ocr_failure_keeps_picked_state(self):
         """点击后 OCR 异常不得清掉已点记录，恢复后不能重复点同一组（回归）。"""
         options = [_make_box(300, "是"), _make_box(360, "否")]
